@@ -14,6 +14,7 @@ const payload = z.object({
   command: z.discriminatedUnion("type", [
     z.object({ type: z.literal("join") }), z.object({ type: z.literal("leave") }),
     z.object({ type: z.literal("start") }), z.object({ type: z.literal("act"), action }),
+    z.object({ type: z.literal("quit") }),
   ]),
 });
 type Context = { params: Promise<{ code: string }> };

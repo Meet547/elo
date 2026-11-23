@@ -145,6 +145,13 @@ check(cur.view === "table", "an all-in seat was cashed out mid-hand");
 check(cur.cashOutQueued === false, "an all-in seat queued a cash-out");
 check(cur.cashOutNudge === 1, "refused all-in cash-out did not nudge");
 
+const originalRating = useFelt.getState().profile!.rating;
+useFelt.getState().exitPractice();
+cur = useFelt.getState();
+check(cur.view === "lobby" && cur.game === null, "practice exit did not leave immediately");
+check(!cur.awaitingHuman && cur.shotClock === -1 && cur.turn === null, "practice exit left a live turn behind");
+check(cur.profile!.rating === originalRating, "practice exit changed the rating");
+
 console.log(
   failures === 0 ? "ALL PASS — ticket integrity + cash-out rules" : `${failures} FAILURES`,
 );

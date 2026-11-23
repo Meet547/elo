@@ -70,4 +70,20 @@ assert(advanceLiveTable(disconnected, disconnected.nextAt!));
 assert.equal(disconnected.ranked!.completedHands, 1);
 assert.equal(disconnected.status, "playing");
 assert.equal(disconnected.game!.handNo, 2);
+for (const quitter of [0, 1]) {
+  const forfeited = newRankedTable(players[0], players[1], now);
+  // Quit even with a positive score and when the opponent is acting.
+  forfeited.ranked!.scores = quitter === 0 ? [100, -100] : [-100, 100];
+  assert.equal(applyLiveCommand(forfeited, { id: "outsider", name: "X", rating: 1200 }, { type: "quit" }, now), "Take a seat first.");
+  assert.equal(applyLiveCommand(forfeited, players[quitter], { type: "quit" }, now), null);
+  assert.equal(forfeited.status, "finished");
+  assert.equal(forfeited.nextAt, null);
+  assert.equal(forfeited.ranked!.quitSeat, quitter);
+  assert.equal(liveStandings(forfeited).find(seat => seat.idx === quitter)!.place, 2);
+  assert.equal(liveStandings(forfeited).find(seat => seat.idx !== quitter)!.place, 1);
+  const frozen = JSON.stringify(forfeited);
+  assert.equal(applyLiveCommand(forfeited, players[quitter], { type: "quit" }, now), null);
+  assert.equal(JSON.stringify(forfeited), frozen, "repeated quit cannot change the result");
+  assert.equal(advanceLiveTable(forfeited, now + 100000), false);
+}
 console.log("ALL PASS — rating windows, closest opponent, stale queue exclusion, ten hands, fresh stacks, scores and draws");

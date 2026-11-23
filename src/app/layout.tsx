@@ -8,6 +8,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { MotionProvider } from "@/components/felt/motion-provider";
 import { ACE_OF_SPADES_SRC } from "@/components/felt/poker-assets";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
+import { AudioController } from "@/components/felt/audio-controller";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -52,6 +53,7 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <body className="antialiased bg-canvas text-ink font-sans">
         <MotionProvider>{children}</MotionProvider>
+        <AudioController />
         <Toaster />
       </body>
     </html>

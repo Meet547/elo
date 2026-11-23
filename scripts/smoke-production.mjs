@@ -55,6 +55,28 @@ try {
  const queued=await request('/api/ranked',{method:'POST',cookie:host.cookie,body:JSON.stringify({command:'join'})});
  assert.equal(queued.data.status,'searching');
  assert.equal((await request('/api/ranked',{method:'POST',cookie:host.cookie,body:JSON.stringify({command:'cancel'})})).data.status,'idle');
+ // A ranked forfeit settles once, even if the client retries with an old revision.
+ const beforeHost=(await request('/api/profile',{cookie:host.cookie})).data.player;
+ const beforeGuest=(await request('/api/profile',{cookie:guest.cookie})).data.player;
+ const historyBefore=(await request('/api/history',{cookie:host.cookie})).data.sessions.length;
+ await request('/api/ranked',{method:'POST',cookie:host.cookie,body:JSON.stringify({command:'join'})});
+ const match=await request('/api/ranked',{method:'POST',cookie:guest.cookie,body:JSON.stringify({command:'join'})});
+ assert.equal(match.data.status,'matched');
+ const quitPath=`/api/live/${match.data.code}`;
+ const quit={method:'POST',cookie:host.cookie,body:JSON.stringify({revision:0,command:{type:'quit'}})};
+ const forfeits=await Promise.all([request(quitPath,quit),request(quitPath,quit)]);
+ assert(forfeits.every(result=>[200,409].includes(result.response.status)));
+ const finished=await request(quitPath,{cookie:host.cookie});
+ assert.equal(finished.data.room.status,'finished');
+ assert.equal(finished.data.room.ranked.quitSeat,finished.data.room.me);
+ assert.equal(finished.data.room.standings.find(seat=>seat.idx===finished.data.room.me).place,2);
+ assert.equal((await request('/api/profile',{cookie:host.cookie})).data.player.rating,beforeHost.rating-10);
+ assert.equal((await request('/api/profile',{cookie:guest.cookie})).data.player.rating,beforeGuest.rating);
+ assert.equal((await request('/api/history',{cookie:host.cookie})).data.sessions.length,historyBefore+1);
+ assert.equal((await request(quitPath,quit)).response.status,200);
+ assert.equal((await request('/api/profile',{cookie:host.cookie})).data.player.rating,beforeHost.rating-10);
+ assert.equal((await request('/api/history',{cookie:host.cookie})).data.sessions.length,historyBefore+1);
+ assert.equal((await request('/api/ranked',{method:'POST',cookie:host.cookie,body:JSON.stringify({command:'poll'})})).data.status,'idle');
  assert.equal((await request('/api/bots/decide',{method:'POST',body:'{}'})).response.status,401);
  assert.equal((await request('/api/bots/decide',{method:'POST',cookie:host.cookie,body:'{}'})).response.status,400);
  const csrf=await request('/api/profile',{method:'POST',headers:{Origin:'https://evil.example'},body:'{}'});assert.equal(csrf.response.status,403);

@@ -7,6 +7,10 @@ root `render.yaml`. The Starter web service has one persistent disk mounted at
 `/var/data`; its database is `file:/var/data/elo.db`. This configuration requires
 paid Render compute/disk resources. Keep exactly one service instance: the SQLite
 write lock, in-memory request limits, and Cloud concurrency budget assume one process.
+Verify the actual service plan and disk in Render, rather than assuming the
+Blueprint was applied. Free compute sleeps and loses local SQLite data on
+restart/redeploy. Do not redeploy an existing ephemeral database before arranging
+a backup and a migration to persistent storage.
 
 Render installs the locked dependencies and builds the API-only Next application.
 Startup refuses missing production secrets, applies committed migrations with

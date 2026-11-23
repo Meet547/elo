@@ -47,6 +47,7 @@ export interface ReceiptProps {
   standings?: ReceiptStanding[];
   onHome?: () => void;
   actions: ReactNode;
+  outcomeNote?: string;
 }
 
 function Row({ label, children, emphasis = false }: { label: ReactNode; children: ReactNode; emphasis?: boolean }) {
@@ -77,7 +78,7 @@ function Barcode({ reference }: { reference: string }) {
 export function Receipt({
   mode, reference, player, seat, seats, hands, finalStack, net, place, biggestPot, bestHand, fieldAvg,
   ratingBefore, ratingAfter, rated = mode === "ranked", rankBefore, rankAfter, settledAt, standings,
-  onHome, actions,
+  onHome, actions, outcomeNote,
 }: ReceiptProps) {
   const reduceMotion = useReducedMotion();
   const [printed, setPrinted] = useState(false);
@@ -85,7 +86,7 @@ export function Receipt({
   const ranked = mode === "ranked";
   const delta = ratingAfter - ratingBefore;
   const title = ranked ? "Ranked match" : "Cash out";
-  const subtitle = ranked ? `${hands} hands · Head-to-head` : mode === "private" ? "Private table" : "Practice session";
+  const subtitle = outcomeNote ? "Match ended by forfeit" : ranked ? `${hands} hands · Head-to-head` : mode === "private" ? "Private table" : "Practice session";
   const finish = place === 0 ? "Draw" : `${place}${place === 1 ? "st" : place === 2 ? "nd" : place === 3 ? "rd" : "th"} of ${seats}`;
   const status = complete ? ranked ? "Match complete" : "Cash out complete" : "Printing your receipt";
 
@@ -145,7 +146,7 @@ export function Receipt({
                 <Row label="NEW RATING" emphasis><Rating before={ratingBefore} after={ratingAfter} ready={complete} /></Row>
                 {!!rankBefore && !!rankAfter && <Row label="Ladder position">#{number(rankBefore)} → #{number(rankAfter)}</Row>}
               </dl>
-              <p className={styles.ratingNote}>{rated ? "Your next match uses this rating." : `${mode === "practice" ? "Practice" : "Private"} games do not affect your rating.`}</p>
+              <p className={styles.ratingNote}>{outcomeNote ?? (rated ? "Your next match uses this rating." : `${mode === "practice" ? "Practice" : "Private"} games do not affect your rating.`)}</p>
               {standings && standings.length > 0 && <>
                 <div className={styles.rule} />
                 <h2 className={styles.standingsTitle}>FINAL STANDINGS</h2>

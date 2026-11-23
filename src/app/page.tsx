@@ -8,7 +8,6 @@ import { Settlement } from "@/components/views/Settlement";
 import { ProfileView } from "@/components/views/Profile";
 import { Shell } from "@/components/views/Shell";
 import { Wordmark } from "@/components/felt/brand";
-import { primeAudio } from "@/lib/felt/sound";
 import { useEffect } from "react";
 
 export default function Page() {
@@ -17,18 +16,6 @@ export default function Page() {
   useEffect(() => {
     if (!useFelt.getState().profile) void boot();
   }, [boot]);
-
-  // Browsers hold an AudioContext suspended until a real gesture. Wake it on
-  // the first interaction so the opening riffle is heard, not swallowed.
-  useEffect(() => {
-    const prime = () => primeAudio();
-    window.addEventListener("pointerdown", prime, { once: true });
-    window.addEventListener("keydown", prime, { once: true });
-    return () => {
-      window.removeEventListener("pointerdown", prime);
-      window.removeEventListener("keydown", prime);
-    };
-  }, []);
 
   if (booting) {
     return (

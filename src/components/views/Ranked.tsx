@@ -12,7 +12,7 @@ import { Onboard } from "./Onboard";
 async function queueRequest(command: "join" | "poll" | "cancel", signal?: AbortSignal): Promise<RankedQueueStatus> {
   const response = await fetch("/api/ranked", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ command }), signal,
+    body: JSON.stringify({ command }), signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(6_000)]) : AbortSignal.timeout(6_000),
   });
   const data = await response.json();
   if (!response.ok) throw new Error(data.error ?? "Could not reach the ranked queue.");

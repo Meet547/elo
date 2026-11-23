@@ -12,6 +12,7 @@ import {
   publicLiveTable,
   type LiveCommand,
   type LiveTable,
+  RANKED_QUIT_PENALTY,
 } from "@/lib/poker/live-table";
 
 import { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, parseRoomCode } from "@/lib/room-code";
@@ -53,7 +54,13 @@ async function recordRatings(tx: Prisma.TransactionClient, table: LiveTable) {
     const field = standings.filter((other) => other.id !== seat.id).map((other) => ({
       rating: byId.get(other.id)!.rating, rd: byId.get(other.id)!.rd, place: other.place,
     }));
-    const rating = applySession(me, field, seat.place);
+    const forfeited = table.ranked!.quitSeat !== undefined;
+    // A quit is a fixed penalty, not an additional Glicko loss. No opponent
+    // rating reward: two accounts cannot farm points by repeatedly forfeiting.
+    const rating = forfeited ? {
+      rating: seat.idx === table.ranked!.quitSeat ? Math.max(0, me.rating - RANKED_QUIT_PENALTY) : me.rating,
+      rd: me.rd, volatility: me.volatility,
+    } : applySession(me, field, seat.place);
     const streak = seat.place === 0 ? 0
       : seat.place === 1 ? Math.max(0, me.streak) + 1 : Math.min(0, me.streak) - 1;
     const net = seat.net;
@@ -61,7 +68,7 @@ async function recordRatings(tx: Prisma.TransactionClient, table: LiveTable) {
     await tx.player.update({
       where: { id: seat.id },
       data: {
-        rating: rating.rating, rd: rating.rd, volatility: rating.volatility, rated: { increment: 1 },
+        rating: rating.rating, rd: rating.rd, volatility: rating.volatility, rated: { increment: forfeited ? 0 : 1 },
         peak: Math.max(me.peak, rating.rating), hands: { increment: hands },
         cashes: { increment: seat.place === 1 ? 1 : 0 }, netChips: { increment: net },
         biggestPot: Math.max(me.biggestPot, seat.biggestPot), streak, lastSeen: new Date(),
@@ -72,7 +79,10 @@ async function recordRatings(tx: Prisma.TransactionClient, table: LiveTable) {
         playerId: seat.id, hands, seats: standings.length, finalStack: seat.stack, net, place: seat.place,
         ratingBefore: me.rating, ratingAfter: rating.rating, biggestPot: seat.biggestPot,
         potsWon: seat.potsWon, bestHand: seat.bestHand,
-        exit: seat.place === 0 ? "Ranked draw · 10 hands" : `Ranked ${seat.place === 1 ? "win" : "loss"} · 10 hands · total chip profit`,
+        exit: forfeited ? seat.idx === table.ranked!.quitSeat
+          ? `Ranked quit · ${RANKED_QUIT_PENALTY}-point penalty`
+          : "Ranked win by forfeit · rating unchanged"
+          : seat.place === 0 ? "Ranked draw · 10 hands" : `Ranked ${seat.place === 1 ? "win" : "loss"} · 10 hands · total chip profit`,
       },
     });
   }
@@ -118,7 +128,9 @@ export async function commandLiveRoom(code: string, playerId: string, revision: 
   const { row, table } = room;
   if (table.ranked && !table.players.some((seat) => seat.id === playerId)) return { status: 404, error: "Room not found." } as const;
   const snapshot = () => publicLiveTable(table, playerId, code, row.revision);
-  if (row.revision !== revision) return { status: 409, room: snapshot(), error: "The table moved. Try again." } as const;
+  // Terminal commands are idempotent. A repeated quit must never settle twice.
+  if (table.status === "finished") return { status: 200, room: snapshot() } as const;
+  if (row.revision !== revision && command.type !== "quit") return { status: 409, room: snapshot(), error: "The table moved. Try again." } as const;
   const player = await db.player.findUnique({ where: { id: playerId, isRival: false } });
   if (!player) return { status: 401, error: "Claim an Elo profile first." } as const;
 

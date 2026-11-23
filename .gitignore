@@ -63,6 +63,7 @@ server.log
 /download/
 /tool-results/
 /.freebuff/
-/.zscripts/
+/.zscripts/dev.pid
+/upload/
 
 /.next-vercel/

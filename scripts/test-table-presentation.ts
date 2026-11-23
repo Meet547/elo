@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { CARD_BOUNDS, BET_BOUNDS, BOARD_BOUNDS, BUTTON_POS } from '../src/lib/poker/table-layout';
+import { CARD_BOUNDS, BET_BOUNDS, BOARD_BOUNDS, BUTTON_POS, SEAT_POS, CARD_POS, TABLE_W, TABLE_H } from '../src/lib/poker/table-layout';
 import { shortHandLabel } from '../src/lib/poker/hand-label';
 import { evaluate } from '../src/lib/poker/evaluator';
 import { HUMAN_TURN_MS, BOT_TURN_MS, BOT_CLOUD_TIMEOUT_MS } from '../src/lib/poker/turn-timing';
@@ -7,6 +7,13 @@ import { newLiveTable, applyLiveCommand, advanceLiveTable, LIVE_CLOCK_MS, public
 import { legalActions } from '../src/lib/poker/engine';
 import type { Card } from '../src/lib/poker/cards';
 const overlaps=(a:{x:number;y:number;width:number;height:number},b:typeof a)=>a.x<b.x+b.width && a.x+a.width>b.x && a.y<b.y+b.height && a.y+a.height>b.y;
+for (const seat of SEAT_POS) {
+  assert(seat.x-98>=0 && seat.x+98<=TABLE_W && seat.y-28>=0 && seat.y+28<=TABLE_H,'seat fits inside the table stage');
+  assert(seat.y+28<=74 || seat.y-28>=526,'seat plates stay outside the rail');
+}
+for (const index of [1,2,3,4,5]) assert.equal(CARD_POS[index].x,SEAT_POS[index].x,'hole cards align with their seat');
+assert.equal(SEAT_POS[2].y,SEAT_POS[3].y);assert.equal(SEAT_POS[3].y,SEAT_POS[4].y);
+assert.equal(SEAT_POS[0].y,SEAT_POS[1].y);assert.equal(SEAT_POS[1].y,SEAT_POS[5].y);
 for(const [index,bet] of BET_BOUNDS.entries())for(const card of [...CARD_BOUNDS,BOARD_BOUNDS])assert(!overlaps(bet,card),`seat ${index} bet overlaps a card`);
 for(const [index,p] of BUTTON_POS.entries())for(const card of [...CARD_BOUNDS,BOARD_BOUNDS])assert(!overlaps({x:p.x-13,y:p.y-13,width:26,height:26},card),`seat ${index} dealer button overlaps a card`);
 assert(!overlaps({x:76,y:226,width:170,height:88},BOARD_BOUNDS));

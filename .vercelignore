@@ -1,0 +1,17 @@
+.env*
+!.env.example
+.vercel
+.git
+node_modules
+.next*
+backend/.app
+db
+*.db
+*.db-*
+upload
+download
+tool-results
+examples
+mini-services
+docs/reviews
+*.log

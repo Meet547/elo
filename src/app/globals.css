@@ -25,6 +25,8 @@
 }
 
 :root {
+  --page-scale: 1.12;
+  --page-height: calc(100dvh / var(--page-scale));
   --radius: 0.625rem;
   --background: #f6f4ef;
   --foreground: #17150e;
@@ -84,9 +86,14 @@
 }
 
 html {
+  zoom: var(--page-scale);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
+
+/* Keep full-height screens inside the viewport after enlarging the whole UI. */
+.h-dvh { height: var(--page-height); }
+.min-h-dvh { min-height: var(--page-height); }
 
 body {
   background-color: var(--color-canvas);
@@ -371,7 +378,7 @@ h1, h2, h3, h4, h5, h6, [role="heading"], .font-display {
 .compact-game {
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  height: var(--page-height);
   min-width: 0;
   padding-inline: max(10px, env(safe-area-inset-left)) max(10px, env(safe-area-inset-right));
   padding-top: env(safe-area-inset-top);
@@ -403,7 +410,7 @@ h1, h2, h3, h4, h5, h6, [role="heading"], .font-display {
 .compact-scroll .compact-felt {
   align-self: center;
   height: 100%;
-  max-height: min(48dvh, 24rem);
+  max-height: min(calc(var(--page-height) * 0.48), 24rem);
 }
 
 .compact-seats {
@@ -473,7 +480,7 @@ h1, h2, h3, h4, h5, h6, [role="heading"], .font-display {
   translate: none;
   width: 100%;
   max-width: none;
-  max-height: calc(100dvh - max(12px, env(safe-area-inset-top)));
+  max-height: calc(var(--page-height) - max(12px, env(safe-area-inset-top)));
   overflow-y: auto;
   gap: 10px;
   border-radius: 20px 20px 0 0;

@@ -1,5 +1,5 @@
 .page {
-  min-height: 100dvh;
+  min-height: var(--page-height);
   padding: max(3rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(3rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
   background: #fafafa;
   color: #242424;

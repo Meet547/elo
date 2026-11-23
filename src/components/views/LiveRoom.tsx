@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowLeft, Check, Copy, List, Users } from "lucide-react";
+import { ArrowLeft, Check, Copy, List, Users, Volume2, VolumeX } from "lucide-react";
 import { Wordmark } from "@/components/felt/brand";
 import { Shell } from "./Shell";
 import { ROOM_CODE_LENGTH, parseRoomCode } from "@/lib/room-code";
@@ -17,12 +17,15 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } 
 import { CardSlot, FanHand, PlayingCard } from "@/components/felt/playing-card";
 import { ShuffleFX } from "@/components/felt/shuffle";
 import { useFelt } from "@/store/game";
-import { HUMAN_TURN_MS } from "@/lib/poker/turn-timing";
 import { verifyDeck } from "@/lib/poker/cards";
 import { boardCardDelay, holeCardDelay, isRunout } from "@/lib/poker/deal-timing";
 import { LIVE_CAPACITY, type LiveCommand, type LiveSnapshot } from "@/lib/poker/live-table";
 import { cn } from "@/lib/utils";
 import { Onboard } from "./Onboard";
+import { sendLiveCommand } from "@/lib/live-command";
+import { ExitTableButton } from "@/components/felt/exit-table";
+import { DecisionClock } from "@/components/felt/decision-clock";
+import { useLiveAudio } from "@/components/felt/use-live-audio";
 
 const dollars = (amount: number) => "$" + amount.toLocaleString("en-US");
 const signedChips = (amount: number) => `${amount > 0 ? "+" : amount < 0 ? "−" : ""}${dollars(Math.abs(amount))}`;
@@ -37,15 +40,16 @@ export function LiveEntry({ code }: { code?: string }) {
   return code ? <LiveRoom key={code} code={code} /> : <LiveLobby />;
 }
 
-function LiveHeader({ compact = false, actions }: { compact?: boolean; actions?: ReactNode }) {
+function LiveHeader({ compact = false, actions, onExit }: { compact?: boolean; actions?: ReactNode; onExit?: () => void }) {
   return (
     <header className={cn("flex shrink-0 items-center justify-between gap-3", compact ? "py-1" : "mb-5 sm:mb-8")}>
-      <Link href="/" aria-label="Elo lobby" className="inline-flex min-h-11 items-center"><Wordmark className={compact ? "text-2xl" : "text-3xl"} /></Link>
+      {onExit ? <button onClick={onExit} aria-label="Exit ranked match" className="inline-flex min-h-11 items-center"><Wordmark className={compact ? "text-2xl" : "text-3xl"} /></button>
+        : <Link href="/" aria-label="Elo lobby" className="inline-flex min-h-11 items-center"><Wordmark className={compact ? "text-2xl" : "text-3xl"} /></Link>}
       <div className="flex items-center gap-2">
         {actions}
-        <Link href="/" className="inline-flex min-h-11 items-center gap-1.5 px-2 text-sm text-ink-soft hover:text-ink">
+        {!onExit && <Link href="/" className="inline-flex min-h-11 items-center gap-1.5 px-2 text-sm text-ink-soft hover:text-ink">
           <ArrowLeft size={16} aria-hidden /> Lobby
-        </Link>
+        </Link>}
       </div>
     </header>
   );
@@ -134,6 +138,7 @@ function LiveLobby() {
 }
 
 function LiveRoom({ code }: { code: string }) {
+  const sending = useRef(false);
   const [room, setRoom] = useState<LiveSnapshot | null>(null);
   const [failure, setFailure] = useState("");
   const [actionError, setActionError] = useState("");
@@ -141,8 +146,20 @@ function LiveRoom({ code }: { code: string }) {
   const [connected, setConnected] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [copied, setCopied] = useState(false);
+  const [exitOpen, setExitOpen] = useState(false);
+  const muted = useFelt(state => state.muted);
+  const toggleMute = useFelt(state => state.toggleMute);
+  useLiveAudio(room);
   const compact = useCompactTable();
   const compactGame = compact && room?.status === "playing" && !failure;
+  const rankedPlaying = Boolean(room?.ranked && room.status === "playing" && room.me >= 0);
+
+  useEffect(() => {
+    if (!rankedPlaying) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [rankedPlaying]);
 
   useEffect(() => {
     if (room?.ranked && room.status === "finished") void useFelt.getState().refreshLadder();
@@ -151,11 +168,31 @@ function LiveRoom({ code }: { code: string }) {
   useEffect(() => {
     const controller = new AbortController();
     let stream: EventSource | undefined;
+    let fallback: ReturnType<typeof setInterval> | undefined;
+    let refreshing = false;
+    let streaming = false;
+    let terminal = false;
     const url = `/api/live/${encodeURIComponent(code)}`;
-    const accept = (value: LiveSnapshot) => setRoom((current) => !current || value.revision >= current.revision ? value : current);
+    const accept = (value: LiveSnapshot) => {
+      terminal = value.status === "closed" || value.status === "finished";
+      setRoom((current) => !current || value.revision > current.revision ? value : current);
+    };
+    const refresh = async () => {
+      if (refreshing || terminal || controller.signal.aborted) return;
+      refreshing = true;
+      try {
+        const response = await fetch(url, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6_000)]), cache: "no-store" });
+        const data = await response.json();
+        if (response.ok && !controller.signal.aborted) accept(data.room);
+      } catch { /* The next poll or SSE reconnect recovers transient outages. */ }
+      finally { refreshing = false; }
+    };
+    const regainFocus = () => { if (document.visibilityState === "visible") void refresh(); };
+    window.addEventListener("online", regainFocus);
+    document.addEventListener("visibilitychange", regainFocus);
     void (async () => {
       try {
-        const response = await fetch(url, { signal: controller.signal, cache: "no-store" });
+        const response = await fetch(url, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]), cache: "no-store" });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error ?? "Could not open the room.");
         if (controller.signal.aborted) return;
@@ -164,12 +201,16 @@ function LiveRoom({ code }: { code: string }) {
         if (data.room.status === "closed" || data.room.status === "finished") return;
         stream = new EventSource(`${url}/events`);
         stream.onmessage = (event) => {
-          const value: LiveSnapshot = JSON.parse(event.data);
-          accept(value);
-          setConnected(true);
-          if (value.status === "closed" || value.status === "finished") stream?.close();
+          try {
+            const value: LiveSnapshot = JSON.parse(event.data);
+            accept(value);
+            streaming = true;
+            setConnected(true);
+            if (value.status === "closed" || value.status === "finished") stream?.close();
+          } catch { streaming = false; setConnected(false); void refresh(); }
         };
-        stream.onerror = () => setConnected(false);
+        stream.onerror = () => { streaming = false; setConnected(false); void refresh(); };
+        fallback = setInterval(() => { if (!streaming && document.visibilityState === "visible") void refresh(); }, 1_500);
         stream.addEventListener("expired", () => {
           stream?.close();
           setFailure("This room has expired.");
@@ -178,24 +219,29 @@ function LiveRoom({ code }: { code: string }) {
         if (!controller.signal.aborted) setFailure(cause instanceof Error ? cause.message : "Could not open the room.");
       }
     })();
-    return () => { controller.abort(); stream?.close(); };
+    return () => {
+      controller.abort(); stream?.close(); clearInterval(fallback);
+      window.removeEventListener("online", regainFocus);
+      document.removeEventListener("visibilitychange", regainFocus);
+    };
   }, [attempt, code]);
 
-  async function send(command: LiveCommand) {
-    if (!room || busy) return;
+  async function send(command: LiveCommand): Promise<boolean> {
+    if (!room || sending.current) return false;
+    sending.current = true;
     setActionError("");
     setBusy(true);
     try {
-      const response = await fetch(`/api/live/${encodeURIComponent(code)}`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ revision: room.revision, command }),
-      });
-      const data = await response.json();
-      if (data.room) setRoom((current) => !current || data.room.revision >= current.revision ? data.room : current);
-      if (!response.ok) setActionError(data.error ?? "Could not send your move.");
+      const data = await sendLiveCommand(room, command);
+      const updated = data.room;
+      if (updated) setRoom((current) => !current || updated.revision >= current.revision ? updated : current);
+      if (!data.ok) setActionError(data.error ?? "Could not send your move.");
+      return data.ok;
     } catch {
-      setActionError("Connection lost. Wait for the table to reconnect and try again.");
+      setActionError("Your move was not confirmed. Check the table and try again if it is still your turn.");
+      return false;
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   }
@@ -206,7 +252,10 @@ function LiveRoom({ code }: { code: string }) {
 
   return (
     <main className={compactGame ? "compact-game mx-auto max-w-5xl" : "elo-page"}>
-      <LiveHeader compact={compactGame} actions={compactGame && room?.game ? (
+      <LiveHeader compact={compactGame} onExit={rankedPlaying ? () => setExitOpen(true) : undefined} actions={<>
+        <TactileButton variant="ghost" className="size-11 px-0" onClick={toggleMute} aria-label={muted ? "Unmute" : "Mute"}>{muted ? <VolumeX size={17} /> : <Volume2 size={17} />}</TactileButton>
+        {rankedPlaying && <ExitTableButton ranked disabled={busy} open={exitOpen} onOpenChange={setExitOpen} onExit={() => send({ type: "quit" })} />}
+        {compactGame && room?.game ? (
         <Dialog>
           <DialogTrigger asChild>
             <TactileButton variant="ghost" className="size-11 px-0" aria-label="Table details"><List size={18} aria-hidden /></TactileButton>
@@ -217,7 +266,7 @@ function LiveRoom({ code }: { code: string }) {
             <LiveDetails game={room.game} />
           </DialogContent>
         </Dialog>
-      ) : null} />
+      ) : null}</>} />
       {failure ? (
         <section className="elo-panel p-6">
           <h1 className="font-display text-4xl">Room unavailable</h1>
@@ -282,7 +331,7 @@ function LiveRoom({ code }: { code: string }) {
           ) : room.game ? (
             <LiveFelt room={room} compact={compact} busy={busy} send={send} connected={connected} error={actionError} />
           ) : <Link href="/live" className="elo-link">Create or join another room</Link>}
-          {!compactGame && actionError && <p role="alert" className="mt-3 text-sm text-carmine-deep">{actionError}</p>}
+          {room.status === "waiting" && actionError && <p role="alert" className="mt-3 text-sm text-carmine-deep">{actionError}</p>}
         </>
       )}
     </main>
@@ -293,6 +342,7 @@ function LiveReceipt({ room }: { room: LiveSnapshot }) {
   const me = room.standings.find((entry) => entry.idx === room.me)!;
   const rating = room.ranked?.ratings?.[room.me];
   const before = rating?.before ?? room.seats[room.me].rating;
+  const quit = room.ranked?.quitSeat;
   return <Receipt
     mode={room.ranked ? "ranked" : "private"}
     reference={room.code}
@@ -305,6 +355,7 @@ function LiveReceipt({ room }: { room: LiveSnapshot }) {
     place={me.place}
     ratingBefore={before}
     ratingAfter={rating?.after ?? before}
+    outcomeNote={quit !== undefined ? quit === room.me ? "You forfeited this match. A 10-point quit penalty was applied." : "Your opponent forfeited. Your rating is unchanged." : undefined}
     standings={room.standings.map((entry) => ({
       name: entry.name, place: entry.place, amount: room.ranked ? entry.net : entry.stack,
       isMe: entry.idx === room.me,
@@ -324,33 +375,30 @@ function LiveFelt({ room, compact, busy, send, connected, error }: {
   room: LiveSnapshot;
   compact: boolean;
   busy: boolean;
-  send: (command: LiveCommand) => Promise<void>;
+  send: (command: LiveCommand) => Promise<boolean>;
   connected: boolean;
   error: string;
 }) {
   const game = room.game!;
   const mySeat = room.seats[room.me];
   const legal = game.legal;
-  const [now, setNow] = useState(() => Date.now());
   const [raise, setRaise] = useState("");
+  const decision = `${game.handNo}:${room.nextAt}`;
+  const [lastDecision, setLastDecision] = useState(decision);
+  if (lastDecision !== decision) { setLastDecision(decision); setRaise(""); }
   const [dealtHand, setDealtHand] = useState(0);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 250);
-    return () => clearInterval(timer);
-  }, []);
   useEffect(() => {
     const timer = setTimeout(() => setDealtHand(game.handNo), 620);
     return () => clearTimeout(timer);
   }, [game.handNo]);
   const dealing = game.phase === "betting" && game.handNo !== dealtHand && game.board.length === 0;
   const runout = isRunout(game.log);
-  const deadline = room.nextAt ? Math.max(0, Math.min(HUMAN_TURN_MS / 1000, Math.ceil((room.nextAt - now) / 1000))) : 0;
   const active = room.seats[game.toAct];
   const award = game.awards[0];
   const winner = award ? room.seats[award.seatIdx] : null;
   const raiseAmount = raise === "" ? legal?.minRaiseTo ?? 0 : Number(raise);
   const playing = room.status === "playing";
-  const status = dealing ? "Shuffling the deck" : legal ? "Your turn" : active ? `${active.name} to act`
+  const status = busy ? "Sending your move…" : dealing ? "Shuffling the deck" : legal ? "Your turn" : active ? `${active.name} to act`
     : mySeat?.out ? "You’re out of chips" : "Settling the hand";
   const holeCards = (seat: LiveSnapshot["seats"][number], width: number) => (
     !dealing && seat.idx !== room.me && !seat.out && !seat.folded &&
@@ -454,10 +502,11 @@ function LiveFelt({ room, compact, busy, send, connected, error }: {
             <div className="elo-panel flex flex-wrap items-center justify-between gap-3 p-4">
               {playerCards}
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold" aria-live="polite">{status}</p>
-                {active && <p className="tnum mt-1 text-xs text-ink-soft">{deadline}s remaining</p>}
+                <p className="text-sm font-semibold" role="status">{status}</p>
+                {error && <p role="alert" className="mt-1 text-sm text-carmine-deep">{error}</p>}
+                {active && <div className="mt-1"><DecisionClock until={room.nextAt} serverNow={room.serverNow} /></div>}
                 {legal && !dealing && (
-                  <div className="mt-3 flex flex-wrap gap-2">
+                  <div className="mt-3 flex flex-wrap gap-2" aria-busy={busy}>
                     <TactileButton variant="paper" disabled={busy} onClick={() => void send({ type: "act", action: { type: "fold" } })}>Fold</TactileButton>
                     <TactileButton disabled={busy} onClick={() => void send({ type: "act", action: { type: legal.canCheck ? "check" : "call" } })}>
                       {legal.canCheck ? "Check" : `Call ${dollars(legal.callAmount)}`}
@@ -481,9 +530,9 @@ function LiveFelt({ room, compact, busy, send, connected, error }: {
         </div>
       </div>
       {compact && playing ? (
-        <MobileBettingDock legal={dealing ? null : legal} busy={busy} status={connected ? status : "Reconnecting to the live table…"}
+        <MobileBettingDock legal={dealing ? null : legal} busy={busy} status={busy || legal || connected ? status : "Reconnecting to the live table…"}
           currentBet={Math.max(...room.seats.map((seat) => seat.bet))} playerBet={mySeat?.bet ?? 0}
-          pot={game.pot} seconds={active ? deadline : undefined} error={error}
+          pot={game.pot} clock={legal ? <DecisionClock compact until={room.nextAt} serverNow={room.serverNow} /> : undefined} error={error}
           onAction={(action) => void send({ type: "act", action })} />
       ) : (
         <aside className="min-w-0 space-y-4"><LiveDetails game={game} /></aside>

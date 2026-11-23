@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------
 
 import { CASH_OUT_MIN_HANDS, useFelt, type TurnClock } from "@/store/game";
+import { ExitTableButton } from "@/components/felt/exit-table";
 import { displayPot, type GameState, type Seat } from "@/lib/poker/engine";
 import { shortHandLabel } from "@/lib/poker/hand-label";
 import { TABLE_W, TABLE_H, DECK, POT, SEAT_POS, CARD_POS, BET_POS, BUTTON_POS } from "@/lib/poker/table-layout";
@@ -24,9 +25,9 @@ import { chipsLabel, CompactPlayer, CompactSeat, MobileBettingDock, useCompactTa
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { DUR, EASE, SPRING } from "@/lib/motion";
-import { AnimatePresence, motion, type TargetAndTransition } from "framer-motion";
+import { motion, type TargetAndTransition } from "framer-motion";
 import { ArrowLeft, Volume2, VolumeX, List, Lock, ShieldCheck, Check, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 // ---------------------------------------------------------------- layout ---
 // Stage coordinates. The rail is 940×452 centred at (500, 300); plates live
@@ -283,13 +284,11 @@ function SeatPlate({
   return (
     <motion.div
       className={cn(
-        "relative h-[56px] w-[196px] rounded-xl border bg-paper px-3 pt-[9px]",
-        dimmed ? "border-hairline opacity-45 saturate-50" : "border-hairline",
-        active && "z-10 border-ink/70 shadow-[0_3px_0_0_var(--color-hairline-dark)]",
-        winner && "border-money shadow-[0_3px_0_0_var(--color-money)]",
+        "relative isolate h-[56px] w-[196px] rounded-xl border bg-paper px-3 pt-[9px]",
+        dimmed ? "border-hairline text-ink-faint" : "border-hairline",
+        active && "z-10 border-money ring-2 ring-money/20",
+        winner && "border-money ring-2 ring-money/20",
       )}
-      animate={{ scale: active ? 1.03 : 1 }}
-      transition={SPRING.plate}
     >
       {active ? <span className="absolute -left-[5px] top-1/2 h-2.5 w-[3px] -translate-y-1/2 rounded-full bg-carmine" /> : null}
       <div className="flex items-center justify-between gap-2 leading-none">
@@ -297,7 +296,7 @@ function SeatPlate({
           <span className={cn("truncate text-[13px] leading-none", isYou ? "font-semibold" : "font-medium")}>{seat.name}</span>
           {isYou ? <span className="shrink-0 font-mono text-[7.5px] font-bold text-carmine">YOU</span> : null}
         </div>
-        <RollingNumber value={seat.stack} className="tnum shrink-0 font-mono text-[14.5px] font-semibold leading-none" />
+        <span className="tnum shrink-0 font-mono text-[14.5px] font-semibold leading-none">{seat.stack.toLocaleString("en-US")}</span>
       </div>
       <div className="mt-[8px] flex h-[13px] items-center justify-between gap-2 leading-none">
         <span className="tnum shrink-0 font-mono text-[9px] text-ink-faint" title="rating">
@@ -371,14 +370,14 @@ function CompactFelt({
           })}
         </div>
         <div className="relative flex min-h-5 w-full items-center justify-center text-center text-[11px] font-semibold text-[#f7f0d8]">
-          <AnimatePresence mode="wait">
+          <Fragment>
             {(result || levelToast) && (
               <motion.span key={result ? `result-${s.handNo}` : levelToast} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
                 className="max-w-full break-words px-1" transition={{ delay: result && runout ? 1.75 : 0 }}>
                 {result ? `${result.name} · ${result.text ?? "Won by Fold"} · ${chipsLabel(result.amount)}` : levelToast}
               </motion.span>
             )}
-          </AnimatePresence>
+          </Fragment>
         </div>
       </div>
 
@@ -571,7 +570,7 @@ export function TableView() {
           </div>
           <Dialog>
             <DialogTrigger asChild>
-              <TactileButton variant="ghost" size="sm" className={cn("px-0", compact ? "size-11" : "size-8 lg:hidden")} aria-label="Hand log">
+              <TactileButton variant="ghost" size="sm" className={cn("px-0", compact ? "size-11" : "size-8 xl:hidden")} aria-label="Hand log">
                 <List className="h-4 w-4" aria-hidden />
               </TactileButton>
             </DialogTrigger>
@@ -583,6 +582,7 @@ export function TableView() {
               </ol>
             </DialogContent>
           </Dialog>
+          <ExitTableButton onExit={() => useFelt.getState().exitPractice()} disabled={settling} />
           <TactileButton variant="ghost" size="sm" className={cn("px-0", compact ? "size-11" : "size-8")} onClick={toggleMute} aria-label={muted ? "Unmute" : "Mute"}>
             {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
           </TactileButton>
@@ -591,7 +591,7 @@ export function TableView() {
 
       {/* a queued cash-out must be impossible to miss: it names the boundary
           it will happen at, and offers the way back out */}
-      <AnimatePresence>
+      <Fragment>
         {!compact && cashOutQueued && waitingForBoundary && !settling ? (
           <motion.div
             initial={{ opacity: 0, y: -6 }}
@@ -612,14 +612,14 @@ export function TableView() {
             </button>
           </motion.div>
         ) : null}
-      </AnimatePresence>
+      </Fragment>
 
       {/* ------------------------------------------------------- the table */}
-      <div ref={rowRef} className={compact ? "compact-scroll" : "flex min-h-0 flex-1 items-center justify-center gap-5 overflow-hidden"}>
+      <div ref={rowRef} className={compact ? "compact-scroll" : "grid min-h-0 flex-1 grid-cols-1 items-center gap-5 xl:grid-cols-[minmax(0,1fr)_236px]"}>
         {compact ? (
           <CompactFelt s={s} lastWinner={lastWinner} folded={folded} levelToast={levelToast} shuffling={shuffling} />
         ) : (
-        <div ref={wrapRef} className="w-full" style={{ maxWidth: TABLE_W }}>
+        <div ref={wrapRef} className="mx-auto min-w-0 w-full" style={{ maxWidth: TABLE_W }}>
           <div style={{ height: TABLE_H * scale }} className="relative w-full">
             <div
               className="absolute left-1/2 top-0 origin-top -translate-x-1/2"
@@ -641,7 +641,7 @@ export function TableView() {
                 animate={{ opacity: shuffling ? 0 : 1 }}
                 transition={{ duration: DUR.base }}
               >
-                <AnimatePresence>
+                <Fragment>
                   {pot > 0 && !showdown && !handEnd ? (
                     <motion.div
                       key={`pot-chips-${s.collected}`}
@@ -653,8 +653,8 @@ export function TableView() {
                       <ChipCluster amount={pot} size={30} maxPer={6} maxCols={3} />
                     </motion.div>
                   ) : null}
-                </AnimatePresence>
-                <AnimatePresence>
+                </Fragment>
+                <Fragment>
                   {pot > 0 && !showdown && !handEnd ? (
                     <motion.div
                       key="pot-pill"
@@ -671,7 +671,7 @@ export function TableView() {
                       <RollingNumber value={pot} prefix="$" className="font-mono text-[13px] font-semibold" />
                     </motion.div>
                   ) : null}
-                </AnimatePresence>
+                </Fragment>
               </motion.div>
 
               {/* board — cards land face-down, then turn over */}
@@ -703,7 +703,7 @@ export function TableView() {
               </div>
 
               {/* your made hand, once the flop is out */}
-              <AnimatePresence>
+              <Fragment>
                 {myHandText ? (
                   <motion.div
                     key={myHandText}
@@ -719,16 +719,13 @@ export function TableView() {
                     </span>
                   </motion.div>
                 ) : null}
-              </AnimatePresence>
+              </Fragment>
 
               {/* bets — tossed from each seat, swept to the middle when the
                   street or the hand turns. AnimatePresence custom feeds the
                   latest table context to chips that are already leaving. */}
               <div className="pointer-events-none absolute inset-0" style={dimWhileShuffling(shuffling)}>
-                <AnimatePresence
-                  initial={false}
-                  custom={{ street: s.street, phase: s.phase, handNo: s.handNo }}
-                >
+                <Fragment>
                   {s.seats.map((seat) => {
                     const pos = BET_POS[seat.idx];
                     if (seat.bet <= 0) return null;
@@ -770,11 +767,11 @@ export function TableView() {
                       </motion.div>
                     );
                   })}
-                </AnimatePresence>
+                </Fragment>
               </div>
 
               {/* the deck, riffling between hands */}
-              <AnimatePresence>
+              <Fragment>
                 {shuffling ? (
                   <motion.div
                     key="shuffle"
@@ -787,10 +784,10 @@ export function TableView() {
                     <ShuffleFX />
                   </motion.div>
                 ) : null}
-              </AnimatePresence>
+              </Fragment>
 
               {/* Payout chips stay in the reserved bet zone, clear of every card. */}
-              <AnimatePresence>
+              <Fragment>
                 {(showdown || handEnd) && lastWinner && winnerSeat ? (
                   <motion.div
                     key={`take-${s.handNo}`}
@@ -808,7 +805,7 @@ export function TableView() {
                     <ChipStack amount={lastWinner.amount} size={24} max={9} />
                   </motion.div>
                 ) : null}
-              </AnimatePresence>
+              </Fragment>
 
               {/* dealer button */}
               <DealerButton
@@ -848,7 +845,7 @@ export function TableView() {
                 const from = DEAL_FROM[seat.idx];
                 const visible = !seat.folded || seat.revealed;
                 return (
-                  <AnimatePresence key={`cards-${seat.idx}`}>
+                  <Fragment key={`cards-${seat.idx}`}>
                     {visible ? (
                       <motion.div
                         key="hole"
@@ -877,17 +874,17 @@ export function TableView() {
                         ))}
                       </motion.div>
                     ) : null}
-                  </AnimatePresence>
+                  </Fragment>
                 );
               })}
 
               {/* your cards, on the felt in front of you */}
-              <div className="absolute left-1/2 -translate-x-1/2" style={{ top: 372, ...dimWhileShuffling(shuffling) }}>
+              <div className="absolute left-1/2 -translate-x-1/2" style={{ top: 376, ...dimWhileShuffling(shuffling) }}>
                 <div className={cn("transition-opacity", folded && "opacity-40 saturate-0")}>
                   <FanHand
                     key={s.handNo}
                     cards={human.cards}
-                    width={104}
+                    width={84}
                     reveal={!folded}
                     from={{ x: 0, y: -173 }}
                     dealDelays={[dealDelayFor(human.idx, 0), dealDelayFor(human.idx, 1)]}
@@ -896,7 +893,7 @@ export function TableView() {
               </div>
 
               {/* winner banner — lands on the pot, where the chips just were */}
-              <AnimatePresence>
+              <Fragment>
                 {(showdown || handEnd) && lastWinner ? (
                   <motion.div
                     key="winner"
@@ -919,10 +916,10 @@ export function TableView() {
                     </div>
                   </motion.div>
                 ) : null}
-              </AnimatePresence>
+              </Fragment>
 
               {/* level toast — over the empty board zone at hand start */}
-              <AnimatePresence>
+              <Fragment>
                 {levelToast ? (
                   <motion.div
                     key={levelToast}
@@ -936,20 +933,20 @@ export function TableView() {
                     </div>
                   </motion.div>
                 ) : null}
-              </AnimatePresence>
+              </Fragment>
             </div>
           </div>
         </div>
         )}
 
         {/* hand log (desktop) */}
-        <aside className={cn("hidden w-[236px] shrink-0", !compact && "lg:block")}>
+        <aside className={cn("hidden h-full min-h-0 w-full flex-col py-2", !compact && "xl:flex")}>
           <div className="mb-2 flex items-center justify-between">
             <span className="label">hand log</span>
             <span className="label">#{s.handNo}</span>
           </div>
-          <div className="quiet-scroll max-h-[calc(100dvh-210px)] overflow-y-auto rounded-xl border border-hairline bg-paper px-3.5 py-2">
-            <AnimatePresence initial={false}>
+          <div className="quiet-scroll min-h-0 flex-1 overflow-y-auto rounded-xl border border-hairline bg-paper px-3.5 py-2">
+            <Fragment>
               {logNewestFirst.map((l) => (
                 <motion.div
                   key={l.seq}
@@ -968,7 +965,7 @@ export function TableView() {
                   {l.text}
                 </motion.div>
               ))}
-            </AnimatePresence>
+            </Fragment>
           </div>
         </aside>
       </div>
@@ -985,7 +982,7 @@ export function TableView() {
               onClick={() => cashOutQueued ? cancelCashOut() : void leaveTable()}>{cashOutQueued ? "Keep playing" : "Cash out"}</TactileButton>}
           </>} />
       ) : (
-      <div className="sticky bottom-0 z-30 mt-auto bg-gradient-to-t from-canvas via-canvas to-transparent pb-3 pt-2">
+      <div className="sticky bottom-0 z-30 mt-auto bg-gradient-to-t from-canvas via-canvas to-transparent pb-3 pt-2 xl:mr-[256px]">
         {awaitingHuman && legal ? (
           <motion.div
             initial={{ y: 16, opacity: 0 }}

@@ -13,6 +13,7 @@ import { RANKED_HANDS } from "./ranked-match";
 
 export const LIVE_CLOCK_MS = HUMAN_TURN_MS;
 export const LIVE_CAPACITY = 6;
+export const RANKED_QUIT_PENALTY = 10;
 
 interface LivePlayer {
   id: string;
@@ -35,11 +36,12 @@ export interface LiveTable {
     scores: number[];
     completedHands: number;
     ratings?: { before: number; after: number }[];
+    quitSeat?: number;
   };
 }
 
 export type LiveCommand =
-  | { type: "join" | "leave" | "start" }
+  | { type: "join" | "leave" | "start" | "quit" }
   | { type: "act"; action: BotAction };
 
 type Identity = Pick<LivePlayer, "id" | "name" | "rating">;
@@ -146,6 +148,19 @@ export function applyLiveCommand(table: LiveTable, player: Identity, command: Li
   }
 
   if (seat < 0) return "Take a seat first.";
+  if (command.type === "quit") {
+    if (!table.ranked) return "Only ranked matches can be forfeited.";
+    if (table.status === "finished") return null;
+    if (table.status !== "playing" || !table.game) return "There is no match to forfeit.";
+    // Include a completed hand once, but never count an unfinished pot as profit.
+    if (table.game.phase === "hand-end" || table.game.phase === "showdown") {
+      for (const player of table.game.seats) table.ranked.scores[player.idx] += player.stack - START_STACK;
+      table.ranked.completedHands++;
+    }
+    table.ranked.quitSeat = seat;
+    finishTable(table);
+    return null;
+  }
   if (command.type === "leave") {
     if (table.status !== "waiting") return "You can reconnect to a game in progress with the invite link.";
     table.players.splice(seat, 1);
@@ -182,8 +197,9 @@ export function applyLiveCommand(table: LiveTable, player: Identity, command: Li
 export function liveStandings(table: LiveTable) {
   if (!table.game || table.status !== "finished") return [];
   const ranked = table.ranked;
-  const draw = ranked?.scores[0] === ranked?.scores[1];
-  const order = ranked ? [0, 1].sort((a, b) => ranked.scores[b] - ranked.scores[a]) : [
+  const forfeited = ranked?.quitSeat !== undefined;
+  const draw = !forfeited && ranked?.scores[0] === ranked?.scores[1];
+  const order = ranked ? forfeited ? [1 - ranked.quitSeat!, ranked.quitSeat!] : [0, 1].sort((a, b) => ranked.scores[b] - ranked.scores[a]) : [
     table.game.seats.find((seat) => !seat.out)!.idx,
     ...table.eliminated.slice().reverse(),
   ];
@@ -204,6 +220,7 @@ export function publicLiveTable(table: LiveTable, playerId: string, code: string
     ranked: table.ranked ? { ...table.ranked, hands: RANKED_HANDS } : null,
     host: table.players.findIndex((p) => p.id === table.host),
     nextAt: table.nextAt,
+    serverNow: Date.now(),
     seats: table.players.map((p, idx) => {
       const seat = g?.seats[idx];
       return {

@@ -213,6 +213,7 @@ interface FeltActions {
   reseedOffer: () => void;
   humanAct: (a: { type: "fold" | "check" | "call" | "raise"; to?: number }) => void;
   leaveTable: () => Promise<void>;
+  exitPractice: () => void;
   cancelCashOut: () => void;
   playAgain: () => void;
   backToLobby: () => void;
@@ -309,10 +310,13 @@ export const useFelt = create<FeltState & FeltActions>((set, get) => ({
   async boot() {
     if (typeof window === "undefined") return;
     const recent = readRecent();
-    set({ muted: window.localStorage.getItem("felt_muted") === "1", recent });
+    let muted = false;
+    try { muted = window.localStorage.getItem("felt_muted") === "1"; } catch { /* Storage may be disabled. */ }
+    setMuted(muted);
+    set({ muted, recent });
     // identity lives in an httpOnly cookie; the client never holds a token
     try {
-      const res = await fetch("/api/profile");
+      const res = await fetch("/api/profile", { signal: AbortSignal.timeout(8_000) });
       if (res.ok) {
         const { player } = await res.json();
         set({ token: player.id, profile: player, view: "lobby" });
@@ -507,6 +511,13 @@ export const useFelt = create<FeltState & FeltActions>((set, get) => ({
     });
   },
 
+  exitPractice() {
+    resetDriver();
+    set({ view: "lobby", game: null, awaitingHuman: false, legal: null, turn: null,
+      shotClock: -1, shuffling: false, settling: false, settleResult: null,
+      wantsLeave: false, cashOutQueued: false, rev: get().rev + 1 });
+  },
+
   cancelCashOut() {
     const st = get();
     if (st.settling || st.settleResult) return;
@@ -549,7 +560,7 @@ export const useFelt = create<FeltState & FeltActions>((set, get) => ({
     setMuted(muted);
     set({ muted });
     if (typeof window !== "undefined") {
-      window.localStorage.setItem("felt_muted", muted ? "1" : "0");
+      try { window.localStorage.setItem("felt_muted", muted ? "1" : "0"); } catch { /* Muting still works without storage. */ }
     }
   },
 }));

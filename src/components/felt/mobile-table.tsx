@@ -82,7 +82,7 @@ export function CompactPlayer({ name, stack, bet, dealer, cards }: {
 }
 
 export function MobileBettingDock({
-  legal, currentBet, playerBet, pot, status, seconds, busy, onAction, secondary, error,
+  legal, currentBet, playerBet, pot, status, seconds, clock, busy, onAction, secondary, error,
 }: {
   legal: LegalActions | null;
   currentBet: number;
@@ -90,6 +90,7 @@ export function MobileBettingDock({
   pot: number;
   status: string;
   seconds?: number;
+  clock?: ReactNode;
   busy?: boolean;
   onAction: (action: BotAction) => void;
   secondary?: ReactNode;
@@ -99,9 +100,9 @@ export function MobileBettingDock({
     <div className="compact-dock" aria-label="Table actions">
       <div className="flex min-h-6 items-center justify-between gap-2">
         <p role="status" className={cn("min-w-0 truncate text-xs font-semibold", legal ? "text-money-deep" : "text-ink-soft")}>{status}</p>
-        {legal && seconds !== undefined && (
+        {clock ?? (legal && seconds !== undefined && (
           <span className={cn("tnum shrink-0 rounded-full bg-canvas px-2 py-0.5 font-mono text-[11px] font-semibold", seconds <= 8 && "text-carmine-deep")} aria-label={`${seconds} seconds remaining`}>{seconds}s</span>
-        )}
+        ))}
       </div>
       {error && <p role="alert" className="mb-1 line-clamp-2 text-xs text-carmine-deep">{error}</p>}
       {legal ? (
