@@ -237,7 +237,7 @@ function LiveRoom({ code }: { code: string }) {
     setActionError("");
     setBusy(true);
     try {
-      const data = await sendLiveCommand(room, command, { waitUntilReady: !connected });
+      const data = await sendLiveCommand(room, command, { waitUntilReady: true });
       const updated = data.room;
       if (updated) setRoom((current) => !current || updated.revision >= current.revision ? updated : current);
       if (!data.ok) setActionError(data.error ?? "Could not send your move.");
