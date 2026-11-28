@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { waitForRoomReady } from '../src/lib/room-ready';
+import { requestRankedQueue } from '../src/lib/ranked-command';
 import { requestBotDecision } from '../src/lib/poker/bot-request';
 import { forwardApi } from '../src/lib/server/api-proxy';
 import { botViewSchema, cloudDecision, legalBotAction } from '../backend/src/lib/ollama';
@@ -35,6 +36,29 @@ try {
   await assert.rejects(waitForRoomReady({timeoutMs:1000,pauseMs:1}),/has not been configured/);
   globalThis.fetch=(async ()=>Response.json({ok:false},{status:502})) as typeof fetch;
   await assert.rejects(waitForRoomReady({timeoutMs:15,pauseMs:1}),/try again in a minute/);
+  let readyChecks=0;
+  const queueCommands:string[]=[];
+  globalThis.fetch=(async (url:string|URL|Request,init?:RequestInit)=>{
+    if(String(url)==='/api/health'){readyChecks++;return Response.json({ok:true});}
+    queueCommands.push(JSON.parse(String(init?.body)).command);
+    if(queueCommands.length===1)throw new TypeError('connection timed out');
+    return Response.json({status:'searching',rating:1200,joinedAt:Date.now(),range:75});
+  }) as typeof fetch;
+  const queued=await requestRankedQueue('join',{waitUntilReady:true});
+  assert.equal(readyChecks,1,'wake the backend with a read-only probe before queueing');
+  assert.deepEqual(queueCommands,['join','join'],'retry an ambiguous join idempotently');
+  assert.equal(queued.status,'searching');
+  let cancelAttempts=0;
+  globalThis.fetch=(async ()=>{
+    cancelAttempts++;
+    return cancelAttempts===1?Response.json({error:'temporarily unavailable'},{status:503}):Response.json({status:'idle',rating:1200});
+  }) as typeof fetch;
+  assert.equal((await requestRankedQueue('cancel')).status,'idle');
+  assert.equal(cancelAttempts,2,'retry a transient cancel failure');
+  let rejectedAttempts=0;
+  globalThis.fetch=(async ()=>{rejectedAttempts++;return Response.json({error:'Wait a moment.'},{status:429});}) as typeof fetch;
+  await assert.rejects(requestRankedQueue('join'),/Wait a moment/);
+  assert.equal(rejectedAttempts,1,'do not retry a deliberate client error');
   const state=newSession(Array.from({length:2},(_,i)=>({id:String(i),name:'Bot',rating:1200,isHuman:i===0})));
   startHand(state);
   const view=botView(state,state.toAct);

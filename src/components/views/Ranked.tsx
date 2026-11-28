@@ -6,18 +6,9 @@ import { ArrowRight, Trophy } from "lucide-react";
 import { Shell } from "./Shell";
 import { TactileButton } from "@/components/felt/kit";
 import { RANKED_HANDS, type RankedQueueStatus } from "@/lib/poker/ranked-match";
+import { requestRankedQueue } from "@/lib/ranked-command";
 import { useFelt } from "@/store/game";
 import { Onboard } from "./Onboard";
-
-async function queueRequest(command: "join" | "poll" | "cancel", signal?: AbortSignal): Promise<RankedQueueStatus> {
-  const response = await fetch("/api/ranked", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ command }), signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(6_000)]) : AbortSignal.timeout(6_000),
-  });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error ?? "Could not reach the ranked queue.");
-  return data;
-}
 
 export function RankedEntry({ autoQueue }: { autoQueue: boolean }) {
   const profile = useFelt((state) => state.profile);
@@ -44,7 +35,7 @@ function RankedQueue({ autoQueue, rating }: { autoQueue: boolean; rating: number
 
   useEffect(() => {
     const controller = new AbortController();
-    void queueRequest(autoQueue ? "join" : "poll", controller.signal)
+    void requestRankedQueue(autoQueue ? "join" : "poll", { signal: controller.signal, waitUntilReady: true })
       .then((next) => {
         accept(next);
         if (autoQueue && next.status !== "matched") router.replace("/ranked", { scroll: false });
@@ -60,7 +51,7 @@ function RankedQueue({ autoQueue, rating }: { autoQueue: boolean; rating: number
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
       try {
-        accept(await queueRequest("poll", controller.signal));
+        accept(await requestRankedQueue("poll", { signal: controller.signal }));
       } catch (cause) {
         if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Reconnecting to the queue…");
       }
@@ -79,7 +70,7 @@ function RankedQueue({ autoQueue, rating }: { autoQueue: boolean; rating: number
     if (busy) return;
     setBusy(true);
     try {
-      accept(await queueRequest(command));
+      accept(await requestRankedQueue(command, { waitUntilReady: true }));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not update your place in the queue.");
     } finally {
@@ -113,12 +104,13 @@ function RankedQueue({ autoQueue, rating }: { autoQueue: boolean; rating: number
           <div className="py-6">
             <h2 className="flex items-center gap-2.5 font-display text-3xl" role="status">
               {searching && <span className="live-dot size-2 rounded-full bg-money" aria-hidden />}
-              {matched ? "Opponent found" : searching ? "Finding your opponent…" : "Ready for a ranked match?"}
+              {matched ? "Opponent found" : searching ? "Finding your opponent…" : busy ? "Connecting to ranked play…" : "Ready for a ranked match?"}
             </h2>
             <p className="mt-2 max-w-lg text-sm leading-relaxed text-ink-soft">
               {matched ? "Taking you to the table."
                 : searching ? "Keep this screen open. The match starts automatically when another player is found."
-                  : "Elo matches real players by rating. After the result is saved, your next search uses your updated rating."}
+                  : busy ? "Checking the room connection. Free hosting can take a moment to wake."
+                    : "Elo matches real players by rating. After the result is saved, your next search uses your updated rating."}
             </p>
             {searching && (
               <div className="tnum mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-ink-soft">
@@ -129,7 +121,7 @@ function RankedQueue({ autoQueue, rating }: { autoQueue: boolean; rating: number
           </div>
           {error && <p role="alert" className="mb-3 text-sm text-carmine-deep">{error}</p>}
           {searching ? (
-            <TactileButton variant="paper" className="h-12 w-full sm:w-auto" disabled={busy} onClick={() => void change("cancel")}>Cancel search</TactileButton>
+            <TactileButton variant="paper" className="h-12 w-full sm:w-auto" disabled={busy} onClick={() => void change("cancel")}>{busy ? "Connecting…" : "Cancel search"}</TactileButton>
           ) : (
             <TactileButton variant="accent" size="lg" className="w-full sm:w-auto" disabled={busy || matched}
               onClick={() => void change("join")}>{busy ? "Checking your seat…" : matched ? "Opening table…" : "Find ranked match"}<ArrowRight size={16} aria-hidden /></TactileButton>
