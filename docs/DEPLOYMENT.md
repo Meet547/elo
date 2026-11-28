@@ -3,14 +3,14 @@
 ## 1. Render
 
 Create a Blueprint from this repository, branch `release/0.2.1`, using the
-root `render.yaml`. The Starter web service has one persistent disk mounted at
-`/var/data`; its database is `file:/var/data/elo.db`. This configuration requires
-paid Render compute/disk resources. Keep exactly one service instance: the SQLite
-write lock, in-memory request limits, and Cloud concurrency budget assume one process.
-Verify the actual service plan and disk in Render, rather than assuming the
-Blueprint was applied. Free compute sleeps and loses local SQLite data on
-restart/redeploy. Do not redeploy an existing ephemeral database before arranging
-a backup and a migration to persistent storage.
+root `render.yaml`. The prototype configuration uses Render's Free web service
+plan and an ephemeral SQLite file at `/tmp/elo.db`; it has no persistent disk.
+Free services can sleep, restart, or redeploy, and the local SQLite database is
+lost on those events. Profiles, ratings, match history, and live rooms may reset.
+Keep exactly one service instance: the SQLite write lock, in-memory request
+limits, and Cloud concurrency budget assume one process. This is a prototype
+configuration, not durable ranked storage. Free Render Postgres expires after
+30 days, so it does not provide a permanent free migration path.
 
 Render installs the locked dependencies and builds the API-only Next application.
 Startup refuses missing production secrets, applies committed migrations with
@@ -61,7 +61,7 @@ Do not publicly expose that secret in monitoring screenshots or logs.
    and one saved result each. Never enable `ELO_ENABLE_PRACTICE_RATINGS` in production.
 5. Play a practice hand with Render's Ollama key configured. Disconnect Cloud and
    confirm play continues through the heuristic fallback.
-6. Redeploy Render and confirm profiles/history persist and sessions remain signed in.
+6. If testing a redeploy, expect the free-tier SQLite data and sessions to reset.
 
 ## Data, identity and operation
 
@@ -71,12 +71,11 @@ Ranked actions, private cards and rating settlement are server authoritative;
 practice remains a client-side, unranked simulation and its claimed results cannot
 change ranked ratings.
 
-SQLite is appropriate for the initial single-instance deployment. Back up the
-persistent disk/database regularly with a consistent SQLite backup, test restore,
-and monitor health, error rates, disk usage, and Cloud usage. Disk-backed deploys
-can interrupt SSE connections; clients reconnect automatically to persisted state.
-For multiple instances, migrate the schema to managed PostgreSQL and move request
-limits/concurrency budgets to a shared store before scaling out.
+Free-tier SQLite is ephemeral and is suitable only while ranked data can be
+discarded. Monitor health, error rates, and Cloud usage. Free service cold starts
+can delay API and SSE reconnections. For durable ratings and sessions, migrate to
+a database with persistent storage and move request limits/concurrency budgets
+to a shared store before scaling beyond one instance.
 
 Fresh installs apply the initial migration automatically. For an existing database
 that already has this schema, back it up, verify its schema matches the committed

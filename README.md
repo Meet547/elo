@@ -286,14 +286,19 @@ controlled situations do not prove optimal poker play.
 
 The full runbook is in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). In short:
 
-1. Deploy the Render backend first. It needs `DATABASE_URL` on a persistent
-   disk, `SESSION_SECRET`, `BACKEND_PROXY_SECRET`, and `OLLAMA_API_KEY`.
+1. Deploy the Render backend first. The free prototype uses an ephemeral SQLite
+   file plus `SESSION_SECRET`, `BACKEND_PROXY_SECRET`, and `OLLAMA_API_KEY`.
 2. Deploy the Vercel frontend with `BACKEND_ORIGIN`, the same
    `BACKEND_PROXY_SECRET`, and `NEXT_PUBLIC_SITE_URL`.
 3. Run `node scripts/smoke-production.mjs` locally before promoting a release.
 
 `render.yaml` and `vercel.json` describe the expected services. Git pushes do
 not provision hosts or paid services.
+
+The free Render service sleeps after inactivity and can lose its SQLite database
+on sleep, restart, or redeploy. Profiles, ratings, history, and live rooms can
+therefore reset. Keep this setup for prototypes; use durable database storage
+before treating ranked records as persistent.
 
 ## Notes
 
