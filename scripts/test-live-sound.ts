@@ -8,7 +8,18 @@ const table = newRankedTable(players[0], players[1], now);
 let revision = 0;
 let before = publicLiveTable(table, players[table.game!.toAct].id, "ABC123", revision);
 assert(liveSoundCues(null, before).includes("shuffle"));
+assert.equal(liveSoundCues(null, before).filter(cue => cue === "deal").length, 4, "ranked opening deal should sound all four cards");
 assert.deepEqual(liveSoundCues(before, before), [], "duplicate stream snapshots must be silent");
+const recovered = {
+  ...before,
+  revision: before.revision + 1,
+  game: { ...before.game!, log: [...before.game!.log, ...Array.from({ length: 6 }, (_, i) => ({
+    seq: (before.game!.log.at(-1)?.seq ?? 0) + i + 1,
+    kind: "action" as const,
+    text: `Player ${i} checks`,
+  }))] },
+};
+assert.equal(liveSoundCues(before, recovered).filter(cue => cue === "check").length, 6, "reconnect should retain all confirmed action cues");
 while (table.game!.phase === "betting") {
   const game = table.game!;
   const actor = players[game.toAct];

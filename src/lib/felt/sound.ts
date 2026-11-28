@@ -10,6 +10,7 @@
 let ctx: AudioContext | null = null;
 let bus: GainNode | null = null;
 let muted = false;
+let userGestureGranted = false;
 
 export function setMuted(m: boolean) {
   muted = m;
@@ -27,6 +28,7 @@ export function setMuted(m: boolean) {
  * its foley instead of being swallowed by the autoplay policy.
  */
 export function primeAudio() {
+  userGestureGranted = true;
   const a = ac();
   if (!a || !bus) return;
   // a zero-length buffer through the bus is enough to wake the hardware
@@ -38,6 +40,9 @@ export function primeAudio() {
 
 function ac(): AudioContext | null {
   if (muted) return null;
+  // Snapshots can arrive before the player interacts with the page. Do not
+  // construct an AudioContext from those network callbacks; browsers block it.
+  if (!userGestureGranted) return null;
   if (typeof window === "undefined") return null;
   if (!ctx) {
     try {

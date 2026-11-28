@@ -68,6 +68,8 @@ export interface OpponentResult {
   rd: number;
   /** finishing place, 1 = best */
   place: number;
+  /** Optional performance score in [0, 1]; ranked poker uses chip profit. */
+  score?: number;
 }
 
 export interface SessionRating extends RatingSnapshot {
@@ -152,7 +154,8 @@ export function applySession(
     const phiJ = clamp(o.rd || START_RD, MIN_RD, MAX_RD) / SCALE;
     const gj = g(phiJ);
     const E = expected(mu, muJ, phiJ);
-    const s = myPlace < o.place ? 1 : myPlace > o.place ? 0 : 0.5;
+    const placeScore = myPlace < o.place ? 1 : myPlace > o.place ? 0 : 0.5;
+    const s = Number.isFinite(o.score) ? clamp(o.score!, 0, 1) : placeScore;
     vInv += gj * gj * E * (1 - E);
     dSum += gj * (s - E);
     eSum += E;

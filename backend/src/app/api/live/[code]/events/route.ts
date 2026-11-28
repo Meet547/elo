@@ -50,7 +50,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ code
             send(`data: ${JSON.stringify(room)}\n\n`);
           }
           if (closed || room.status === "finished" || room.status === "closed") return close();
-          timer = setTimeout(next, 450);
+          // Each check reads the room from the database. Keep SSE responsive
+          // while avoiding a high-frequency query loop on every connected seat.
+          timer = setTimeout(next, 1_000);
         } catch {
           close(); // EventSource reconnects and fetches the current revision.
         }
@@ -58,7 +60,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ code
       req.signal.addEventListener("abort", close, { once: true });
       if (req.signal.aborted) return close();
       send(`retry: 750\ndata: ${JSON.stringify(first)}\n\n`);
-      timer = setTimeout(next, 450);
+      timer = setTimeout(next, 1_000);
     },
     cancel() { stop(); },
   });

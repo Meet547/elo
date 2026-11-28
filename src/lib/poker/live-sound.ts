@@ -7,11 +7,17 @@ export function liveSoundCues(previous: LiveSnapshot | null, room: LiveSnapshot)
   if (!game || (previous && room.revision <= previous.revision)) return [];
   const cues: TableCue[] = [];
   const newHand = !previous?.game || game.handNo !== previous.game.handNo;
-  if (newHand && room.status === "playing") cues.push("shuffle", "deal");
+  if (newHand && room.status === "playing") {
+    cues.push("shuffle");
+    // Match practice's audible, round-robin deal. A single generic deal cue
+    // made ranked hands sound almost silent beside the practice table.
+    for (let card = 0; card < room.seats.length * 2; card++) cues.push("deal");
+  }
   if (previous?.game && !newHand) {
     const lastSeq = previous.game.log.at(-1)?.seq ?? 0;
-    // Do not replay an entire disconnected period as a burst of sound.
-    const events = game.log.filter(entry => entry.seq > lastSeq).slice(-4);
+    // Process every newly confirmed action. The old four-event cap silently
+    // dropped betting sounds whenever an SSE reconnect skipped snapshots.
+    const events = game.log.filter(entry => entry.seq > lastSeq);
     for (const event of events) {
       if (event.kind !== "action") continue;
       if (/ folds$/.test(event.text)) cues.push("fold");
@@ -19,7 +25,7 @@ export function liveSoundCues(previous: LiveSnapshot | null, room: LiveSnapshot)
       else if (/ calls /.test(event.text)) cues.push("call");
       else if (/raise|bet|all-in/.test(event.text)) cues.push("raise");
     }
-    if (game.board.length > previous.game.board.length) cues.push("board");
+    for (let card = previous.game.board.length; card < game.board.length; card++) cues.push("board");
     if (game.awards.length && !previous.game.awards.length && game.awards.some(award => award.seatIdx === room.me)) cues.push("win");
   }
   if (game.legal && (!previous?.game?.legal || newHand || previous.nextAt !== room.nextAt)) cues.push("turn");

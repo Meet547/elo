@@ -215,7 +215,8 @@ function LiveRoom({ code }: { code: string }) {
           } catch { streaming = false; setConnected(false); void refresh(); }
         };
         stream.onerror = () => { streaming = false; setConnected(false); void refresh(); };
-        fallback = setInterval(() => { if (!streaming && document.visibilityState === "visible") void refresh(); }, 1_500);
+        // SSE reconnects on its own; poll less often only while it is down.
+        fallback = setInterval(() => { if (!streaming && document.visibilityState === "visible") void refresh(); }, 3_000);
         stream.addEventListener("expired", () => {
           stream?.close();
           setFailure("This room has expired.");
@@ -387,10 +388,10 @@ function LiveFelt({ room, compact, busy, send, connected, error }: {
   const game = room.game!;
   const mySeat = room.seats[room.me];
   const legal = game.legal;
-  const [raise, setRaise] = useState("");
+  const [raiseTo, setRaiseTo] = useState(legal?.minRaiseTo ?? 0);
   const decision = `${game.handNo}:${room.nextAt}`;
   const [lastDecision, setLastDecision] = useState(decision);
-  if (lastDecision !== decision) { setLastDecision(decision); setRaise(""); }
+  if (lastDecision !== decision) { setLastDecision(decision); setRaiseTo(legal?.minRaiseTo ?? 0); }
   const [dealtHand, setDealtHand] = useState(0);
   useEffect(() => {
     const timer = setTimeout(() => setDealtHand(game.handNo), 620);
@@ -401,7 +402,7 @@ function LiveFelt({ room, compact, busy, send, connected, error }: {
   const active = room.seats[game.toAct];
   const award = game.awards[0];
   const winner = award ? room.seats[award.seatIdx] : null;
-  const raiseAmount = raise === "" ? legal?.minRaiseTo ?? 0 : Number(raise);
+  const raiseAmount = legal ? Math.min(raiseTo || legal.minRaiseTo, legal.maxRaiseTo) : 0;
   const playing = room.status === "playing";
   const status = busy ? "Sending your move…" : dealing ? "Shuffling the deck" : legal ? "Your turn" : active ? `${active.name} to act`
     : mySeat?.out ? "You’re out of chips" : "Settling the hand";
@@ -444,8 +445,11 @@ function LiveFelt({ room, compact, busy, send, connected, error }: {
             })}
           </div>
 
-          <div className={cn("table-felt grain relative", compact ? "compact-felt rounded-2xl" : "min-h-[245px] rounded-[1.65rem] px-6 py-5")}>
-            <div className="table-felt-line absolute inset-2 rounded-[1.2rem]" aria-hidden />
+          <div className={cn("relative", compact ? "compact-felt rounded-2xl" : "mx-auto min-h-[380px] w-full max-w-[900px] px-[2.5%] py-9")}>
+            {!compact && <div className="table-rail absolute inset-x-0 top-8 bottom-8 rounded-[50%]" aria-hidden />}
+            <div className={cn("table-felt grain relative", compact ? "h-full rounded-2xl" : "min-h-[316px] rounded-[50%] px-8 py-5")}>
+            <div className={cn("table-felt-line absolute", compact ? "inset-2 rounded-[1.2rem]" : "inset-[4%] rounded-[50%]")} aria-hidden />
+            {!compact && <div className="table-felt-line table-felt-line-inner absolute inset-[13%] rounded-[50%]" aria-hidden />}
             <AnimatePresence>
               {dealing && <motion.div className="pointer-events-none absolute inset-0 z-20" exit={{ opacity: 0 }}><ShuffleFX /></motion.div>}
             </AnimatePresence>
@@ -477,6 +481,8 @@ function LiveFelt({ room, compact, busy, send, connected, error }: {
                 </motion.span>
               </AnimatePresence>
             </div>
+            {!compact && <div className="relative mt-2 flex justify-center">{playerCards}</div>}
+            </div>
           </div>
 
           {!playing ? (
@@ -504,32 +510,31 @@ function LiveFelt({ room, compact, busy, send, connected, error }: {
             mySeat ? <CompactPlayer name={mySeat.name} stack={mySeat.stack} bet={mySeat.bet} cards={playerCards} dealer={room.me === game.button} />
               : <p className="compact-player elo-panel grid place-items-center text-sm">Watching this table</p>
           ) : (
-            <div className="elo-panel flex flex-wrap items-center justify-between gap-3 p-4">
-              {playerCards}
-              <div className="min-w-0 flex-1">
+            <div className="mx-auto w-full max-w-[640px] rounded-2xl border border-hairline-dark bg-paper p-3 shadow-[0_10px_30px_rgb(23_21_14/0.10)]">
+              <div className="mb-2 flex items-center justify-between gap-3">
                 <p className="text-sm font-semibold" role="status">{status}</p>
-                {error && <p role="alert" className="mt-1 text-sm text-carmine-deep">{error}</p>}
-                {active && <div className="mt-1"><DecisionClock until={room.nextAt} serverNow={room.serverNow} /></div>}
-                {legal && !dealing && (
-                  <div className="mt-3 flex flex-wrap gap-2" aria-busy={busy}>
-                    <TactileButton variant="paper" disabled={busy} onClick={() => void send({ type: "act", action: { type: "fold" } })}>Fold</TactileButton>
-                    <TactileButton disabled={busy} onClick={() => void send({ type: "act", action: { type: legal.canCheck ? "check" : "call" } })}>
-                      {legal.canCheck ? "Check" : `Call ${dollars(legal.callAmount)}`}
-                    </TactileButton>
-                    {legal.canRaise && (
-                      <form className="flex flex-wrap gap-2" onSubmit={(event) => {
-                        event.preventDefault();
-                        void send({ type: "act", action: { type: "raise", to: raiseAmount } });
-                        setRaise("");
-                      }}>
-                        <input type="number" aria-label="Raise to" min={legal.minRaiseTo} max={legal.maxRaiseTo} step={1}
-                          value={raiseAmount} onChange={(event) => setRaise(event.target.value)} className="elo-input w-24 py-1 text-sm" />
-                        <TactileButton type="submit" variant="accent" disabled={busy}>Raise</TactileButton>
-                      </form>
+                {active && <DecisionClock until={room.nextAt} serverNow={room.serverNow} />}
+              </div>
+              {error && <p role="alert" className="mb-2 text-sm text-carmine-deep">{error}</p>}
+              {legal && !dealing && <div aria-busy={busy}>
+                {legal.canRaise && <div className="mb-3 flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:gap-3">
+                  <div className="quiet-scroll flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
+                    {[{ label: "MIN", value: legal.minRaiseTo }, { label: "½ POT", value: Math.min(legal.maxRaiseTo, Math.max(legal.minRaiseTo, legal.callAmount + game.pot / 2)) }, { label: "POT", value: Math.min(legal.maxRaiseTo, Math.max(legal.minRaiseTo, legal.callAmount + game.pot)) }, { label: "ALL-IN", value: legal.maxRaiseTo }].map((preset) =>
+                      <button key={preset.label} type="button" onClick={() => setRaiseTo(preset.value)} className="rounded-lg border border-hairline-dark bg-canvas/60 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase text-ink-soft transition-colors hover:border-ink hover:text-ink">{preset.label}</button>
                     )}
                   </div>
-                )}
-              </div>
+                  <div className="flex w-full items-center gap-2 sm:w-[190px]">
+                    <input type="range" className="felt-range" min={legal.minRaiseTo} max={legal.maxRaiseTo} step={5} value={raiseAmount} onChange={event => setRaiseTo(Number(event.target.value))} aria-label="Raise amount" />
+                    <span className="tnum w-[54px] text-right font-mono text-[12px] font-semibold">{dollars(raiseAmount)}</span>
+                  </div>
+                </div>}
+                <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5 [&>button]:px-1 sm:[&>button]:px-4">
+                  <TactileButton variant="paper" size="lg" disabled={busy} onClick={() => void send({ type: "act", action: { type: "fold" } })}>Fold</TactileButton>
+                  <TactileButton variant="ink" size="lg" disabled={busy} onClick={() => void send({ type: "act", action: { type: legal.canCheck ? "check" : "call" } })}>{legal.canCheck ? "Check" : `Call ${dollars(legal.callAmount)}`}</TactileButton>
+                  {legal.canRaise ? <TactileButton variant="accent" size="lg" disabled={busy} onClick={() => void send({ type: "act", action: { type: "raise", to: raiseAmount } })}>{Math.max(...room.seats.map(seat => seat.bet)) === 0 ? "Bet" : "Raise"} {dollars(raiseAmount)}</TactileButton>
+                    : <div className="flex items-center justify-center rounded-xl border border-dashed border-hairline font-mono text-[10px] uppercase text-ink-faint">call or fold</div>}
+                </div>
+              </div>}
             </div>
           )}
         </div>

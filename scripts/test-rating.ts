@@ -49,6 +49,15 @@ const field = (ratings: number[], places: number[], rd = 90) =>
   if (a.rd >= START_RD || b.rd >= START_RD) fail("rd did not shrink after a session");
 }
 
+// -------------------------------------------------------- chip performance --
+{
+  const narrowWin = applySession(snap(1200), [{ rating: 1200, rd: START_RD, place: 2, score: 0.55 }], 1);
+  const largeWin = applySession(snap(1200), [{ rating: 1200, rd: START_RD, place: 2, score: 0.9 }], 1);
+  const narrowLoss = applySession(snap(1200), [{ rating: 1200, rd: START_RD, place: 1, score: 0.45 }], 2);
+  if (largeWin.delta <= narrowWin.delta) fail("larger chip margin did not produce a larger rating gain");
+  if (narrowLoss.delta >= 0) fail("a negative chip result did not reduce rating");
+}
+
 // ------------------------------------------------------------ monotonicity --
 {
   const ratings = [1400, 1350, 1300, 1250, 1200];

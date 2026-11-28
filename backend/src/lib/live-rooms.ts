@@ -4,6 +4,7 @@ import { randomInt } from "node:crypto";
 import type { LiveRoom, Prisma } from "@prisma/client";
 import { db } from "./db";
 import { applySession } from "@/lib/rating";
+import { START_STACK } from "@/lib/poker/engine";
 import {
   advanceLiveTable,
   applyLiveCommand,
@@ -52,7 +53,13 @@ async function recordRatings(tx: Prisma.TransactionClient, table: LiveTable) {
   for (const seat of standings) {
     const me = byId.get(seat.id)!;
     const field = standings.filter((other) => other.id !== seat.id).map((other) => ({
-      rating: byId.get(other.id)!.rating, rd: byId.get(other.id)!.rd, place: other.place,
+      rating: byId.get(other.id)!.rating,
+      rd: byId.get(other.id)!.rd,
+      place: other.place,
+      // Rank performance continuously by net chips instead of treating every
+      // win as identical. One starting stack is the natural scale for a
+      // meaningful but bounded margin in a ten-hand match.
+      score: 0.5 + 0.5 * Math.tanh((seat.net - other.net) / START_STACK),
     }));
     const forfeited = table.ranked!.quitSeat !== undefined;
     // A quit is a fixed penalty, not an additional Glicko loss. No opponent
