@@ -2,7 +2,7 @@
 
 ## 1. Render
 
-Create a Blueprint from this repository, branch `Updated-frontend`, using the
+Create a Blueprint from this repository, branch `release/0.2.1`, using the
 root `render.yaml`. The Starter web service has one persistent disk mounted at
 `/var/data`; its database is `file:/var/data/elo.db`. This configuration requires
 paid Render compute/disk resources. Keep exactly one service instance: the SQLite
@@ -34,7 +34,7 @@ secret into Vercel. Never put either secret or the Ollama key in a NEXT_PUBLIC v
 
 ## 2. Vercel
 
-Import this GitHub repository and select `Updated-frontend`. Root Directory is the
+Import this GitHub repository and select `release/0.2.1`. Root Directory is the
 repository root. Framework: Next.js. The committed `vercel.json` provides install
 and build commands. Use Node 22.
 

@@ -22,6 +22,32 @@ try {
   assert.equal((await sendLiveCommand(room, command)).ok, true);
   assert.equal(calls, 2, "stale revision retries the same decision immediately");
 
+  // If the server committed but the response was lost, read the current
+  // snapshot before retrying. The still-open decision can be retried safely.
+  calls = 0;
+  globalThis.fetch = (async (_url, init) => {
+    calls++;
+    if (init?.method === "POST" && calls === 1) throw new TypeError("connection reset");
+    if (!init?.method) return Response.json({ room });
+    return Response.json({ room: { ...room, revision: 5 } });
+  }) as typeof fetch;
+  assert.equal((await sendLiveCommand(room, command)).ok, true);
+  assert.equal(calls, 3, "lost responses refresh state before retrying a live decision");
+
+  // If another server-side transition already consumed the decision, refresh
+  // the UI and never replay the command into a later hand or turn.
+  calls = 0;
+  const advanced = { ...room, revision: 5, game: { ...room.game!, toAct: 1 - room.me } };
+  globalThis.fetch = (async (_url, init) => {
+    calls++;
+    if (init?.method === "POST") throw new TypeError("connection reset");
+    return Response.json({ room: advanced });
+  }) as typeof fetch;
+  const recovered = await sendLiveCommand(room, command);
+  assert.equal(recovered.ok, false);
+  assert.equal(recovered.room?.revision, 5);
+  assert.equal(calls, 2, "a changed turn is refreshed without replay");
+
   for (const changed of [
     { ...room, nextAt: room.nextAt! + 1000 },
     { ...room, game: { ...room.game!, toAct: 1 - room.me } },

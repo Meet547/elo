@@ -1,9 +1,10 @@
 "use client";
 
 import { memo, useEffect, useState } from "react";
+import { Club, Diamond, Heart, Spade } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DUR, EASE, SPRING } from "@/lib/motion";
-import { RANK_WORDS, type Card } from "@/lib/poker/cards";
+import { RANK_CHARS, RANK_WORDS, type Card } from "@/lib/poker/cards";
 import { motion, useReducedMotion } from "framer-motion";
 import { CARD_BACK_SRC, cardFaceSrc } from "./poker-assets";
 
@@ -13,6 +14,7 @@ const SUIT_NAMES: Record<Card["s"], string> = {
   d: "diamonds",
   c: "clubs",
 };
+const SUIT_ICONS = { s: Spade, h: Heart, d: Diamond, c: Club };
 
 export interface PlayingCardProps {
   card?: Card;
@@ -34,6 +36,23 @@ export interface PlayingCardProps {
   flipDelay?: number;
 }
 
+function CardFaceFallback({ card, hidden }: { card: Card; hidden: boolean }) {
+  const SuitIcon = SUIT_ICONS[card.s];
+  return (
+    <div
+      role="img"
+      aria-label={`${RANK_WORDS[card.r]} of ${SUIT_NAMES[card.s]}`}
+      aria-hidden={hidden || undefined}
+      className={cn("absolute inset-0 flex flex-col justify-between rounded-[5px] border-2 border-[#242033] bg-[#f8f4e8] p-1.5 font-mono shadow-md", card.s === "h" || card.s === "d" ? "text-[#bd3525]" : "text-[#232035]")}
+      style={{ backfaceVisibility: "hidden" }}
+    >
+      <span className="flex items-center gap-0.5 text-xs font-bold leading-none">{RANK_CHARS[card.r]}<SuitIcon size={9} strokeWidth={2.5} fill="currentColor" aria-hidden /></span>
+      <SuitIcon className="self-center" size={34} strokeWidth={2.25} fill="currentColor" aria-hidden />
+      <span className="flex rotate-180 items-center gap-0.5 self-end text-xs font-bold leading-none">{RANK_CHARS[card.r]}<SuitIcon size={9} strokeWidth={2.5} fill="currentColor" aria-hidden /></span>
+    </div>
+  );
+}
+
 export const PlayingCard = memo(function PlayingCard({
   card,
   faceDown = false,
@@ -48,6 +67,9 @@ export const PlayingCard = memo(function PlayingCard({
   flipDelay = 0,
 }: PlayingCardProps) {
   const reduce = useReducedMotion();
+  const faceSrc = card ? cardFaceSrc(card) : "";
+  const [failedFaceSrc, setFailedFaceSrc] = useState("");
+  const faceUnavailable = faceSrc !== "" && failedFaceSrc === faceSrc;
   // cards that flip (community cards, showdown reveals) start face-down and
   // turn over once they've landed — flipDelay staggers the reveal
   const [turned, setTurned] = useState(false);
@@ -66,12 +88,15 @@ export const PlayingCard = memo(function PlayingCard({
       animate={{ rotateY: showingBack ? 180 : 0 }}
       transition={flip ? { duration: reduce ? 0 : DUR.slow, ease: EASE.travel } : { duration: 0 }}
     >
-      {card && !faceDown ? (
+      {card && !faceDown ? faceUnavailable ? (
+        <CardFaceFallback card={card} hidden={showingBack} />
+      ) : (
         <img
-          src={cardFaceSrc(card)}
+          src={faceSrc}
           alt={`${RANK_WORDS[card.r]} of ${SUIT_NAMES[card.s]}`}
           aria-hidden={showingBack || undefined}
           draggable={false}
+          onError={() => setFailedFaceSrc(faceSrc)}
           className="poker-card-art absolute inset-0"
           style={{ backfaceVisibility: "hidden" }}
         />

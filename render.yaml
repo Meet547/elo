@@ -3,7 +3,7 @@ services:
     name: elo-backend
     runtime: node
     plan: starter
-    branch: Updated-frontend
+    branch: release/0.2.1
     buildCommand: npm ci --include=dev && npm run build:backend
     startCommand: npm run start:backend
     healthCheckPath: /api/health
