@@ -23,6 +23,7 @@ import { LIVE_CAPACITY, type LiveCommand, type LiveSnapshot } from "@/lib/poker/
 import { cn } from "@/lib/utils";
 import { Onboard } from "./Onboard";
 import { sendLiveCommand } from "@/lib/live-command";
+import { waitForRoomReady } from "@/lib/room-ready";
 import { ExitTableButton } from "@/components/felt/exit-table";
 import { DecisionClock } from "@/components/felt/decision-clock";
 import { useLiveAudio } from "@/components/felt/use-live-audio";
@@ -67,6 +68,7 @@ function LiveLobby() {
     setBusy(true);
     setError("");
     try {
+      await waitForRoomReady();
       const response = await fetch("/api/live", { method: "POST" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "Could not create a room.");
@@ -88,6 +90,7 @@ function LiveLobby() {
     setJoinStatus("checking");
     setJoinError("");
     try {
+      await waitForRoomReady();
       const response = await fetch(`/api/live/${code}`, { cache: "no-store" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "Could not open this room.");
@@ -114,7 +117,7 @@ function LiveLobby() {
           <section className="elo-panel flex flex-col gap-3 p-5 sm:p-6">
             <h2 className="font-display text-3xl">Host a game</h2>
             <p className="flex-1 text-sm text-ink-soft">Share a private link. You decide when the table starts.</p>
-            <TactileButton variant="accent" className="h-11" onClick={create} disabled={busy}>{busy ? "Creating…" : "Create room"}</TactileButton>
+            <TactileButton variant="accent" className="h-11" onClick={create} disabled={busy}>{busy ? "Connecting…" : "Create room"}</TactileButton>
           </section>
           <form className="elo-panel flex flex-col gap-3 p-5 sm:p-6" onSubmit={(event) => {
             event.preventDefault();
@@ -181,7 +184,8 @@ function LiveRoom({ code }: { code: string }) {
       if (refreshing || terminal || controller.signal.aborted) return;
       refreshing = true;
       try {
-        const response = await fetch(url, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6_000)]), cache: "no-store" });
+        await waitForRoomReady({ signal: controller.signal });
+        const response = await fetch(url, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]), cache: "no-store" });
         const data = await response.json();
         if (response.ok && !controller.signal.aborted) accept(data.room);
       } catch { /* The next poll or SSE reconnect recovers transient outages. */ }
@@ -192,7 +196,8 @@ function LiveRoom({ code }: { code: string }) {
     document.addEventListener("visibilitychange", regainFocus);
     void (async () => {
       try {
-        const response = await fetch(url, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]), cache: "no-store" });
+        await waitForRoomReady({ signal: controller.signal });
+        const response = await fetch(url, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]), cache: "no-store" });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error ?? "Could not open the room.");
         if (controller.signal.aborted) return;
@@ -232,13 +237,13 @@ function LiveRoom({ code }: { code: string }) {
     setActionError("");
     setBusy(true);
     try {
-      const data = await sendLiveCommand(room, command);
+      const data = await sendLiveCommand(room, command, { waitUntilReady: !connected });
       const updated = data.room;
       if (updated) setRoom((current) => !current || updated.revision >= current.revision ? updated : current);
       if (!data.ok) setActionError(data.error ?? "Could not send your move.");
       return data.ok;
-    } catch {
-      setActionError("Your move was not confirmed. Check the table and try again if it is still your turn.");
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : "Your move was not confirmed. Check the table and try again if it is still your turn.");
       return false;
     } finally {
       sending.current = false;

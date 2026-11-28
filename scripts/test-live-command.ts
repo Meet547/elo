@@ -22,6 +22,16 @@ try {
   assert.equal((await sendLiveCommand(room, command)).ok, true);
   assert.equal(calls, 2, "stale revision retries the same decision immediately");
 
+  const order:string[]=[];
+  globalThis.fetch=(async (url, init) => {
+    order.push(String(url));
+    if(String(url)==="/api/health")return Response.json({ok:true});
+    assert.equal(init?.method,"POST");
+    return Response.json({room:{...room,revision:5}});
+  }) as typeof fetch;
+  assert.equal((await sendLiveCommand(room,command,{waitUntilReady:true})).ok,true);
+  assert.deepEqual(order,["/api/health",`/api/live/${room.code}`],"wake a sleeping backend before sending a turn action");
+
   // If the server committed but the response was lost, read the current
   // snapshot before retrying. The still-open decision can be retried safely.
   calls = 0;
